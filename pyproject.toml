@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "treefit"
+version = "0.2.0rc2"
+description = "Catch cross-platform file-name conflicts by inspecting Git trees, not working copies."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+keywords = ["git", "portability", "filename", "unicode", "ci"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Testing",
+]
+
+[project.scripts]
+treefit = "treefit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
