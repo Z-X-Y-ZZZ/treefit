@@ -1,0 +1,50 @@
+# Copy to .github/workflows/treefit.yml in a public GitHub.com repository.
+# Vendor the reviewed wheel on the trusted base branch, set the trusted digest
+# variable, and review the guidance in docs/ci.md before requiring this check.
+name: Portable tree names
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+permissions: {}
+jobs:
+  treefit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and audit the exact PR head (no checkout)
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          APPROVED_WHEEL_SHA256: ${{ vars.TREEFIT_WHEEL_SHA256 }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          die() { printf 'treefit workflow: %s\n' "$1" >&2; exit 2; }
+          [[ "$GITHUB_SERVER_URL" == "https://github.com" ]] || die 'this example is for public GitHub.com'
+          [[ "$GITHUB_REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] || die 'invalid repository identifier'
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || die 'missing or invalid PR number'
+          [[ "$PR_SHA" =~ ^[0-9a-f]{40}$ ]] || die 'missing or invalid PR head SHA'
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || die 'missing or invalid trusted base SHA'
+          [[ "$APPROVED_WHEEL_SHA256" =~ ^[0-9a-f]{64}$ ]] || die 'set the approved Treefit wheel SHA-256'
+
+          tmp="$(mktemp -d "$RUNNER_TEMP/treefit.XXXXXX")"
+          bare="$tmp/objects"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          wheel_file="treefit-0.2.0rc2-py3-none-any.whl"
+          git init --bare --quiet "$bare"
+          fetch() {
+            git -C "$bare" -c protocol.allow=never -c protocol.https.allow=always \
+              -c credential.helper= -c http.followRedirects=false fetch --quiet --no-tags --depth=1 "$remote" "$1"
+          }
+
+          fetch "$BASE_SHA:refs/treefit/base" || die "could not fetch trusted base $BASE_SHA"
+          [[ "$(git -C "$bare" rev-parse 'refs/treefit/base^{commit}')" == "$BASE_SHA" ]] || die 'fetched base does not match event'
+          git -C "$bare" show "$BASE_SHA:ci/vendor/$wheel_file" > "$tmp/$wheel_file" || die 'approved wheel not found under ci/vendor on base commit'
+          printf '%s  %s\n' "$APPROVED_WHEEL_SHA256" "$tmp/$wheel_file" | sha256sum --check --status \
+            || die 'approved base-branch wheel checksum mismatch'
+          python3 -m venv "$tmp/env"
+          "$tmp/env/bin/python" -m pip --disable-pip-version-check install --no-index --no-deps "$tmp/$wheel_file"
+          fetch "refs/pull/$PR_NUMBER/head:refs/treefit/pr-head" || die "could not fetch PR #$PR_NUMBER head"
+          "$tmp/env/bin/treefit" --repo "$bare" --rev refs/treefit/pr-head --expect-commit "$PR_SHA"
